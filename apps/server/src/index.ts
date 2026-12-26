@@ -1,16 +1,14 @@
-import { createServer } from "node:http";
-import { createApp } from "./app.js";
 import { config } from "./config.js";
-
-// REST and the future WebSocket hub share one HTTP server.
-const server = createServer(createApp());
-
-server.listen(config.PORT, "0.0.0.0", () => {
-  console.log(`Krikbuzz API listening on http://localhost:${config.PORT}`);
+import { openStore } from "./db/store.js";
+import { createRuntime } from "./runtime.js";
+const db=openStore(config.DATABASE_PATH);
+const runtime=createRuntime(db);
+await runtime.auth.seedAdmin(config.ADMIN_EMAIL,config.ADMIN_PASSWORD);
+runtime.server.listen(config.PORT,"0.0.0.0",()=>{
+  console.log(`Krikbuzz Live API and WebSocket on http://localhost:${config.PORT}`);
+  runtime.startSimulator(config.SIMULATOR_INTERVAL_MS);
 });
-
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, () => {
-    server.close(() => process.exit(0));
-  });
-}
+let stopping=false;
+for(const signal of ["SIGINT","SIGTERM"] as const)process.on(signal,async()=>{
+  if(stopping)return;stopping=true;await runtime.close();db.close();process.exit(0);
+});
