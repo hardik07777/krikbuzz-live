@@ -11,6 +11,6 @@ export function createRuntime(db:DatabaseSync, secret?:string){
   let timer:ReturnType<typeof setInterval>|undefined;
   return {...service,server,
     startSimulator(interval=2000){if(timer)return;const tick=()=>{try{service.deliver("demo");}catch(err){console.error("Simulator tick failed",err);}};tick();timer=setInterval(tick,interval);},
-    close(){if(timer)clearInterval(timer);hub.close();return new Promise<void>(resolve=>server.close(()=>resolve()));}
+    close(){if(timer)clearInterval(timer);service.ai.stop();hub.close();return new Promise<void>(resolve=>server.close(()=>resolve()));}
   };
 }

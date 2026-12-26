@@ -12,15 +12,20 @@ import { createMatches } from "./matches/matches.js";
 import type { Delivery } from "./matches/engine.js";
 import { createPredictions } from "./predictions/predictions.js";
 import { createChat } from "./chat/chat.js";
+import { createAI } from "./ai/service.js";
+import type { Model } from "./ai/provider.js";
 
-export function createApplication(db:DatabaseSync=openStore(":memory:"),secret=getSecret(db,config.JWT_SECRET)) {
-  const app=express(), auth=createAuth(db,secret), matches=createMatches(db), predictions=createPredictions(db,matches), chat=createChat(db,matches,async()=>true);
+export function createApplication(db:DatabaseSync=openStore(":memory:"),secret=getSecret(db,config.JWT_SECRET),model?:Model) {
+  const app=express(), auth=createAuth(db,secret), matches=createMatches(db), predictions=createPredictions(db,matches);
   let publisher:(id:string,event:MatchEvent)=>void=()=>{};
   const publish=(id:string,event:MatchEvent)=>publisher(id,event);
+  const ai=createAI(db,matches,publish,model),chat=createChat(db,matches,ai.moderate);
   const deliver=(id:string,d?:Delivery)=>{
     const result=matches.deliver(id,d,predictions.settle);
     publish(id,result.event);
     if(result.completedOver!==null||result.event.score.closed)publish(id,{type:"leaderboard",leaderboard:predictions.leaderboard(id)});
+    ai.commentary(result.event);
+    ai.summarize(result.event);
     return result.event;
   };
   app.disable("x-powered-by");
@@ -50,9 +55,21 @@ export function createApplication(db:DatabaseSync=openStore(":memory:"),secret=g
     publish(String(req.params.id),{type:"chat",message});
     res.status(201).json({message});
   });
+  app.get("/api/matches/:id/summaries",(req,res)=>res.json({summaries:ai.summaries(req.params.id)}));
+  app.get("/api/ai/status",(_req,res)=>res.json({configured:ai.configured}));
+  const askAttempts=new Map<string,{count:number;until:number}>();
+  app.post("/api/matches/:id/ask",async(req,res)=>{
+    const ip=req.ip??"unknown",now=Date.now();
+    if(askAttempts.size>2000)for(const [k,v] of askAttempts)if(v.until<=now)askAttempts.delete(k);
+    const old=askAttempts.get(ip),current=old&&old.until>now?old:{count:0,until:now+60000};
+    current.count++;askAttempts.set(ip,current);
+    if(current.count>20){res.status(429).json({error:"Too many questions. Please try again shortly."});return;}
+    const {question}=z.object({question:z.string().trim().min(1).max(300)}).parse(req.body);
+    res.json(await ai.ask(req.params.id,question));
+  });
   app.post("/api/matches/:id/simulate",auth.admin,(req,res)=>res.json({ball:deliver(String(req.params.id))}));
   app.use((_req,res)=>res.status(404).json({error:"Not found"}));
   app.use(errorHandler);
-  return {app,auth,matches,predictions,chat,deliver,publish,setPublisher(fn:typeof publisher){publisher=fn;}};
+  return {app,auth,matches,predictions,chat,ai,deliver,publish,setPublisher(fn:typeof publisher){publisher=fn;}};
 }
 export function createApp(db?:DatabaseSync,secret?:string){return createApplication(db,secret).app;}
