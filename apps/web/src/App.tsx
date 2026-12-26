@@ -1,62 +1,53 @@
-import { useCallback, useEffect, useState } from "react";
-import type { HealthResponse } from "@krikbuzz/shared";
+import {useEffect,useState} from "react";
+import type {AuthResponse,User} from "@krikbuzz/shared";
+import {api,MATCH,post,readLocal,writeLocal} from "./api";
+import {useMatch} from "./hooks/useMatch";
+import {AuthDialog} from "./components/AuthDialog";
+import {BattingTable,Scoreboard} from "./components/Scoreboard";
+import {Feed} from "./components/Feed";
+import {Predictions} from "./components/Predictions";
+import {FanChat} from "./components/FanChat";
+import {Ask} from "./components/Ask";
 
-type Connection = "checking" | "connected" | "offline";
-
-export default function App() {
-  const [connection, setConnection] = useState<Connection>("checking");
-
-  const checkHealth = useCallback(async () => {
-    setConnection("checking");
-    try {
-      const response = await fetch("/api/health", { signal: AbortSignal.timeout(5000) });
-      if (!response.ok) throw new Error("Health check failed");
-      const result: HealthResponse = await response.json();
-      setConnection(result.status === "ok" ? "connected" : "offline");
-    } catch {
-      setConnection("offline");
-    }
-  }, []);
-
-  useEffect(() => { void checkHealth(); }, [checkHealth]);
-
-  return (
-    <div className="min-h-screen bg-[#0c120f] text-[#edf4ed]">
-      <header className="border-b border-white/10">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-5 sm:px-8">
-          <a href="/" className="flex items-center gap-3 font-bold tracking-tight">
-            <span className="grid size-9 place-items-center rounded-full bg-[#bbf56e] text-[#14210b] text-xl" aria-hidden="true">K</span>
-            <span>Krikbuzz <span className="text-[#bbf56e]">Live</span></span>
-          </a>
-          <div className="flex items-center gap-2 text-xs text-zinc-300" role="status" aria-live="polite">
-            <span aria-hidden="true" className={`size-2 rounded-full ${connection === "connected" ? "bg-[#bbf56e]" : connection === "offline" ? "bg-red-400" : "bg-amber-400"}`} />
-            {connection === "connected" ? "API connected" : connection === "offline" ? "API offline" : "Connecting…"}
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl px-5 py-10 sm:px-8 sm:py-16">
-        <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-[#bbf56e]">Match centre</p>
-        <h1 className="max-w-2xl text-4xl font-bold leading-tight tracking-tight sm:text-6xl">Every ball. Every moment.</h1>
-        <p className="mt-4 max-w-xl text-base leading-relaxed text-zinc-400">Your home for live cricket, ball-by-ball updates and the fan conversation.</p>
-
-        <section className="mt-10 rounded-2xl border border-white/10 bg-[#151e18] p-5 sm:p-8" aria-labelledby="match-heading">
-          <div className="flex items-center justify-between gap-4">
-            <h2 id="match-heading" className="text-lg font-semibold">Demo match</h2>
-            <span className="rounded-full border border-white/10 px-3 py-1 text-xs text-zinc-400">Not started</span>
-          </div>
-          <div className="my-8 flex items-center gap-4">
-            <div className="grid size-12 place-items-center rounded-full bg-[#253628] font-bold text-[#bbf56e]" aria-label="India">IND</div>
-            <span className="font-semibold text-zinc-400">vs</span>
-            <div className="grid size-12 place-items-center rounded-full bg-[#3b3020] font-bold text-[#f8cf7c]" aria-label="Australia">AUS</div>
-          </div>
-          <p className="text-sm text-zinc-400">The foundation is ready. Live scoring will begin once the match simulator and WebSocket hub are implemented.</p>
-          {connection === "offline" && <p role="alert" className="mt-4 rounded-lg bg-red-950/40 p-3 text-sm text-red-200">Unable to reach the backend. Start the server, then retry.</p>}
-          <button type="button" disabled={connection === "checking"} onClick={() => void checkHealth()} className="mt-5 rounded-lg bg-[#bbf56e] px-4 py-2.5 text-sm font-semibold text-[#14210b] transition hover:bg-[#d2ff9b] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#bbf56e]">
-            {connection === "checking" ? "Checking connection…" : "Check connection"}
-          </button>
-        </section>
-      </main>
-    </div>
-  );
+type Tab="live"|"predict"|"chat"|"ask";
+const tabs:{id:Tab;label:string;icon:string;anchor:string}[]=[{id:"live",label:"Live",icon:"◉",anchor:"feed"},{id:"predict",label:"Predict",icon:"◇",anchor:"predictions"},{id:"chat",label:"Chat",icon:"◌",anchor:"chat"},{id:"ask",label:"Ask",icon:"✦",anchor:"ask"}];
+export default function App(){
+  const match=useMatch();const [auth,setAuth]=useState<AuthResponse|null>(()=>readLocal("krikbuzz-auth"));
+  const [showAuth,setShowAuth]=useState(false),[tab,setTab]=useState<Tab>("live"),[notification,setNotification]=useState(false),[actionError,setActionError]=useState(""),[simulateBusy,setSimulateBusy]=useState(false);
+  const online=match.connection==="live";
+  useEffect(()=>{if(auth)writeLocal("krikbuzz-auth",auth);else try{localStorage.removeItem("krikbuzz-auth");}catch{};},[auth]);
+  useEffect(()=>{if(!auth)return;let cancel=false;api<{user:User}>("/api/auth/me",{},auth.token).then(({user})=>{if(!cancel&&user.role!==auth.user.role)setAuth({...auth,user});}).catch(err=>{if(!cancel&&/token|sign in/i.test(err.message))setAuth(null);});return()=>{cancel=true;};},[auth,match.readyTick]);
+  useEffect(()=>{match.notify.current=notification;},[notification,match.notify]);
+  function selectTab(next:Tab,anchor:string){setTab(next);if(window.matchMedia("(min-width: 840px)").matches)document.getElementById(anchor)?.scrollIntoView({behavior:"smooth",block:"start"});}
+  async function notify(){
+    if(!("Notification" in window)){setActionError("Notifications are unavailable in this browser.");return;}
+    if(notification){setNotification(false);return;}
+    try{const result=await Notification.requestPermission();setNotification(result==="granted");if(result!=="granted")setActionError("Notification permission was not granted.");}catch{setActionError("Notifications unavailable.");}
+  }
+  async function simulate(){if(!auth)return;setSimulateBusy(true);setActionError("");try{await post(MATCH+"/simulate",{},auth.token);}catch(err){setActionError((err as Error).message);}finally{setSimulateBusy(false);}}
+  const label=match.connection==="live"?"Live":match.connection==="offline"?"Offline":match.connection==="replaying"?"Catching up":"Connecting";
+  return <div className="app">
+    <header className="site-header"><div className="header-inner">
+      <a className="brand" href="#" onClick={()=>setTab("live")} aria-label="Krikbuzz Live home"><span className="brand-mark">K<span>.</span></span><span>Krikbuzz<span className="brand-live">Live</span></span></a>
+      <nav className="desktop-nav" aria-label="Match navigation">{tabs.map(t=><button key={t.id} className={tab===t.id?"nav-active":""} onClick={()=>selectTab(t.id,t.anchor)}>{t.label}</button>)}</nav>
+      <div className="header-actions"><span className={`status-pill ${match.connection}`} role="status"><i/>{label}</span>{auth?<button className="secondary sign-in" onClick={()=>setAuth(null)} title={`Signed in as ${auth.user.name}; sign out`}>Sign out</button>:<button className="primary sign-in" onClick={()=>setShowAuth(true)}>Sign in</button>}</div>
+    </div></header>
+    <main className="main">
+      <div className="topline"><div className="breadcrumb">Cricket <span>›</span> Live match centre</div><div className="meta-actions">{auth?.user.role==="admin"&&<button className="secondary compact" disabled={simulateBusy||!online} onClick={simulate}>Simulate ball</button>}<button className="secondary compact" onClick={notify} aria-pressed={notification}>{notification?"✓ Wicket alerts":"Wicket alerts"}</button></div></div>
+      {actionError&&<div className="banner error" role="alert">{actionError}<button className="icon-btn" onClick={()=>setActionError("")} aria-label="Dismiss error">×</button></div>}
+      {match.connection!=="live"&&<div className="banner" role="status"><span>{match.connection==="offline"?"Connection lost. Showing your last score; reconnecting automatically.":match.connection==="replaying"?"Catching up on missed deliveries…":"Connecting to the demo match…"}</span><button className="secondary compact" onClick={match.reconnect}>Retry</button></div>}
+      {match.score?<Scoreboard score={match.score} balls={match.balls}/>:<div className="panel loading" role="status"><div className="skeleton"/><div className="skeleton shorter"/><p>{match.connection==="offline"?"No saved score yet. Start the server and retry.":"Loading the live score…"}</p></div>}
+      <nav className="mobile-nav" aria-label="Match sections">{tabs.map(t=><button key={t.id} aria-pressed={tab===t.id} onClick={()=>selectTab(t.id,t.anchor)} className={tab===t.id?"nav-active":""}><span aria-hidden="true">{t.icon}</span>{t.label}</button>)}</nav>
+      <div className={`columns tab-${tab}`}>
+        <div className="live-column"><Feed balls={match.balls} summaries={match.summaries} ai={match.ai}/>{match.score&&<BattingTable score={match.score}/>}</div>
+        <aside className="side-column">
+          <div className="predict-section"><Predictions score={match.score} auth={auth} leaders={match.leaders} online={online} readyTick={match.readyTick} signIn={()=>setShowAuth(true)} refreshLeaders={match.refreshLeaders}/></div>
+          <div className="chat-section"><FanChat messages={match.chat} auth={auth} online={online} signIn={()=>setShowAuth(true)} addChat={match.addChat}/></div>
+          <div className="ask-section"><Ask online={online} ai={match.ai}/></div>
+        </aside>
+      </div>
+      <footer><span>Krikbuzz Live</span><span>Demo simulation · Not an official match feed</span><span>Sequence #{match.score?.seq??0}</span></footer>
+    </main>
+    {showAuth&&<AuthDialog onClose={()=>setShowAuth(false)} onSuccess={r=>{setAuth(r);setShowAuth(false);}}/>}
+  </div>;
 }
