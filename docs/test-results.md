@@ -3,7 +3,7 @@
 - Node.js 24.24.0, TypeScript build, React/Vite production bundle: PASS.
 - Backend: 13 tests passed, 0 failed.
 - 50 concurrently connected native WebSocket clients: last observed fan-out
-  completed in 8.1 ms on the local host. The test asserts under 1 second.
+  completed in 11.7 ms on the final local test. The test asserts under 1 second.
 - Reconnect: replayed 206 deliveries with continuous ordered sequence numbers
   (including deliveries produced while the client was reconnecting).
 - Persistence: DB reopened after shutdown; users, previous JWT secret, score,
