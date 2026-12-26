@@ -1,0 +1,21 @@
+{
+  "name": "krikbuzz-live",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Real-time AI-powered cricket match centre",
+  "workspaces": ["apps/*", "packages/*"],
+  "engines": {"node": ">=22.12.0"},
+  "scripts": {
+    "dev": "npm run build -w @krikbuzz/shared && concurrently --kill-others -n SERVER,WEB \"npm run dev -w @krikbuzz/server\" \"npm run dev -w @krikbuzz/web\"",
+    "dev:server": "npm run build -w @krikbuzz/shared && npm run dev -w @krikbuzz/server",
+    "dev:web": "npm run build -w @krikbuzz/shared && npm run dev -w @krikbuzz/web",
+    "build": "npm run build -w @krikbuzz/shared && npm run build -w @krikbuzz/server && npm run build -w @krikbuzz/web",
+    "test": "npm run build -w @krikbuzz/shared && npm run test -w @krikbuzz/server",
+    "db:generate": "npm run generate -w @krikbuzz/database",
+    "db:migrate": "npm run migrate -w @krikbuzz/database",
+    "db:studio": "npm run studio -w @krikbuzz/database",
+    "infra:up": "docker compose up -d --wait",
+    "infra:down": "docker compose down"
+  },
+  "devDependencies": {"concurrently": "^9.2.0"}
+}
