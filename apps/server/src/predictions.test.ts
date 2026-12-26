@@ -1,0 +1,28 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import request from "supertest";
+import {createApplication} from "./app.js";
+import {openStore} from "./db/store.js";
+import type {Delivery} from "./matches/engine.js";
+const ball=(runs:number):Delivery=>({batterRuns:runs,extraRuns:0,extraType:null,wicket:false});
+test("prediction uniqueness, lock on first delivery including wide, settlement, adjacent bucket and server role enforcement",async()=>{
+  const db=openStore(":memory:"),s=createApplication(db);
+  const signup=async(i:number)=>{const r=await request(s.app).post("/api/auth/signup").send({email:`fan${i}@example.com`,password:"password123",name:`Fan ${i}`});return r.body.token;};
+  const a=await signup(1),b=await signup(2),c=await signup(3);
+  const predict=(token:string,over:number,bucket:string)=>request(s.app).post("/api/matches/demo/predictions").set("Authorization",`Bearer ${token}`).send({innings:1,over,bucket});
+  assert.equal((await predict(a,1,"6-10")).status,201);
+  assert.equal((await predict(a,1,"0-5")).status,409);
+  assert.equal((await predict(b,1,"11+")).status,201);
+  s.deliver("demo",{batterRuns:0,extraType:"wide",extraRuns:1,wicket:false});
+  assert.equal((await predict(c,1,"6-10")).status,409);
+  assert.equal((await predict(c,2,"0-5")).status,201);
+  for(let i=0;i<6;i++)s.deliver("demo",ball(1));
+  const leaderboard=(await request(s.app).get("/api/matches/demo/leaderboard")).body.leaderboard;
+  assert.equal(leaderboard[0].points,10);assert.equal(leaderboard[1].points,3);
+  assert.equal((await request(s.app).post("/api/matches/demo/simulate")).status,401);
+  assert.equal((await request(s.app).post("/api/matches/demo/simulate").set("Authorization",`Bearer ${a}`)).status,403);
+  await s.auth.seedAdmin("admin@example.com","admin-password-123");
+  const admin=await request(s.app).post("/api/auth/login").send({email:"admin@example.com",password:"admin-password-123"});
+  assert.equal((await request(s.app).post("/api/matches/demo/simulate").set("Authorization",`Bearer ${admin.body.token}`)).status,200);
+  db.close();
+});
