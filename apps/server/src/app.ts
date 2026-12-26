@@ -11,9 +11,10 @@ import { errorHandler } from "./errors.js";
 import { createMatches } from "./matches/matches.js";
 import type { Delivery } from "./matches/engine.js";
 import { createPredictions } from "./predictions/predictions.js";
+import { createChat } from "./chat/chat.js";
 
 export function createApplication(db:DatabaseSync=openStore(":memory:"),secret=getSecret(db,config.JWT_SECRET)) {
-  const app=express(), auth=createAuth(db,secret), matches=createMatches(db), predictions=createPredictions(db,matches);
+  const app=express(), auth=createAuth(db,secret), matches=createMatches(db), predictions=createPredictions(db,matches), chat=createChat(db,matches,async()=>true);
   let publisher:(id:string,event:MatchEvent)=>void=()=>{};
   const publish=(id:string,event:MatchEvent)=>publisher(id,event);
   const deliver=(id:string,d?:Delivery)=>{
@@ -42,9 +43,16 @@ export function createApplication(db:DatabaseSync=openStore(":memory:"),secret=g
   });
   app.get("/api/matches/:id/predictions",auth.authenticate,(req,res)=>res.json({predictions:predictions.list(String(req.params.id),res.locals.user.id)}));
   app.get("/api/matches/:id/leaderboard",(req,res)=>res.json({leaderboard:predictions.leaderboard(req.params.id)}));
+  app.get("/api/matches/:id/chat",(req,res)=>res.json({messages:chat.list(req.params.id)}));
+  app.post("/api/matches/:id/chat",auth.authenticate,async(req,res)=>{
+    const {text}=z.object({text:z.string().trim().min(1).max(300)}).parse(req.body);
+    const message=await chat.send(String(req.params.id),res.locals.user,text);
+    publish(String(req.params.id),{type:"chat",message});
+    res.status(201).json({message});
+  });
   app.post("/api/matches/:id/simulate",auth.admin,(req,res)=>res.json({ball:deliver(String(req.params.id))}));
   app.use((_req,res)=>res.status(404).json({error:"Not found"}));
   app.use(errorHandler);
-  return {app,auth,matches,predictions,deliver,publish,setPublisher(fn:typeof publisher){publisher=fn;}};
+  return {app,auth,matches,predictions,chat,deliver,publish,setPublisher(fn:typeof publisher){publisher=fn;}};
 }
 export function createApp(db?:DatabaseSync,secret?:string){return createApplication(db,secret).app;}
