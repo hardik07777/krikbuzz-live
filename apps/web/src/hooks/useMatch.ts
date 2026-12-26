@@ -25,7 +25,7 @@ export function useMatch(){
   useEffect(()=>{if(score)writeLocal(CACHE,{score,balls:balls.slice(-60)});},[score,balls]);
 
   useEffect(()=>{
-    let disposed=false, socket:WebSocket|undefined,timer:number|undefined,delay=500;
+    let disposed=false, socket:WebSocket|undefined,timer:number|undefined,delay=500,caughtUp=false;
     const resetFromSnapshot=(data:Snapshot)=>{cursor.current=data.score.seq;scoreRef.current=data.score;setScore(data.score);setBalls(data.balls);};
     async function refresh(){
       const [c,l,s,a,latest]=await Promise.allSettled([
@@ -49,16 +49,19 @@ export function useMatch(){
     }
     function connect(){
       if(disposed)return;
+      if(!navigator.onLine){setConnection("offline");return;}
+      caughtUp=false;
       setConnection(scoreRef.current?"replaying":"connecting");
       const protocol=location.protocol==="https:"?"wss:":"ws:";
-      socket=new WebSocket(`${protocol}//${location.host}/ws?matchId=demo&since=${cursor.current}`);
-      socket.onmessage=raw=>{
-        if(disposed)return;
+      const ws=new WebSocket(`${protocol}//${location.host}/ws?matchId=demo&since=${cursor.current}`);
+      socket=ws;
+      ws.onmessage=raw=>{
+        if(disposed||socket!==ws)return;
         let event:MatchEvent;try{event=JSON.parse(raw.data);}catch{return;}
         if(event.type==="ball"){
           if(event.seq<=cursor.current)return;
           if(event.seq!==cursor.current+1){socket?.close(4000,"Sequence gap");return;}
-          const live=socket?.readyState===WebSocket.OPEN;
+          const live=socket?.readyState===WebSocket.OPEN&&caughtUp;
           cursor.current=event.seq;scoreRef.current=event.score;setScore(event.score);
           setBalls(old=>[...old.filter(b=>b.seq!==event.seq),event].slice(-120));
           if(live&&notify.current&&event.wicket&&"Notification" in window&&Notification.permission==="granted"&&document.hidden){
@@ -70,15 +73,15 @@ export function useMatch(){
             void api<Snapshot>(MATCH).then(data=>{if(!disposed){resetFromSnapshot(data);socket?.close(4001,"Cursor reset");}}).catch(()=>socket?.close());
             return;
           }
-          delay=500;setConnection("live");setReadyTick(n=>n+1);void refresh();
+          caughtUp=true;delay=500;setConnection("live");setReadyTick(n=>n+1);void refresh();
         }else if(event.type==="commentary"){
           setBalls(old=>old.map(b=>b.seq===event.seq?{...b,commentary:event.commentary,commentarySource:"ai"}:b));
         }else if(event.type==="chat"){addChat(event.message);}
         else if(event.type==="leaderboard"){setLeaders(event.leaderboard);}
         else if(event.type==="summary"){setSummaries(old=>[event.summary,...old.filter(s=>s.innings!==event.summary.innings)].sort((a,b)=>b.innings-a.innings).slice(0,4));}
       };
-      socket.onerror=()=>socket?.close();
-      socket.onclose=()=>{if(disposed)return;setConnection("offline");timer=window.setTimeout(connect,delay);delay=Math.min(delay*2,10000);};
+      ws.onerror=()=>ws.close();
+      ws.onclose=()=>{if(disposed||socket!==ws)return;setConnection("offline");if(navigator.onLine){timer=window.setTimeout(connect,delay);delay=Math.min(delay*2,10000);}};
     }
     async function init(){
       if(!scoreRef.current){
@@ -86,8 +89,11 @@ export function useMatch(){
       }
       if(!disposed)connect();
     }
+    const offline=()=>{clearTimeout(timer);setConnection("offline");socket?.close();};
+    const online=()=>{clearTimeout(timer);const old=socket;socket=undefined;old?.close();connect();};
+    window.addEventListener("offline",offline);window.addEventListener("online",online);
     void init();
-    return()=>{disposed=true;clearTimeout(timer);socket?.close();};
+    return()=>{disposed=true;clearTimeout(timer);socket?.close();window.removeEventListener("offline",offline);window.removeEventListener("online",online);};
   },[restart,addChat]);
   return {score,balls,connection,chat,leaders,summaries,ai,readyTick,addChat,refreshLeaders,reconnect,notify};
 }

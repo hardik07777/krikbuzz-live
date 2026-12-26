@@ -69,7 +69,7 @@ export function createAuth(db: DatabaseSync, secret: string) {
     const item = attempts.get(ip);
     const entry = !item || item.reset <= now ? { n: 0, reset: now + 60_000 } : item;
     entry.n++; attempts.set(ip, entry);
-    if (entry.n > 25) return next(new HttpError(429, "Too many login attempts. Try again soon."));
+    if (entry.n > 120) return next(new HttpError(429, "Too many login attempts. Try again soon."));
     next();
   };
   router.post("/signup", limit, async (req, res) => {
@@ -95,7 +95,8 @@ export function createAuth(db: DatabaseSync, secret: string) {
     const existing = byEmail(email.toLowerCase());
     if (existing) { if (existing.role !== "admin") throw new Error("Admin email is already registered as a fan; choose another admin email."); return; }
     const hash = await hashPassword(password);
-    db.prepare("INSERT INTO users(id,email,name,password_hash,role,created_at) VALUES(?,?,?,?,?,?)").run(randomUUID(),email.toLowerCase(),"Match Admin",hash,"admin",new Date().toISOString());
+    db.prepare("INSERT OR IGNORE INTO users(id,email,name,password_hash,role,created_at) VALUES(?,?,?,?,?,?)").run(randomUUID(),email.toLowerCase(),"Match Admin",hash,"admin",new Date().toISOString());
+    if(byEmail(email.toLowerCase())?.role!=="admin")throw new Error("Admin email belongs to a fan");
   }
   return { router, authenticate, admin, user, seedAdmin };
 }

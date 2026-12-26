@@ -39,6 +39,11 @@ export function openStore(path: string): DatabaseSync {
     CREATE TABLE IF NOT EXISTS chat_attempts (user_id TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS chat_attempts_user ON chat_attempts(user_id, at);
     CREATE INDEX IF NOT EXISTS chat_attempts_time ON chat_attempts(at);
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), match_id TEXT NOT NULL REFERENCES matches(id),
+      subscription TEXT NOT NULL, created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS push_match ON push_subscriptions(match_id);
     CREATE TABLE IF NOT EXISTS summaries (
       match_id TEXT NOT NULL REFERENCES matches(id), innings INTEGER NOT NULL, summary TEXT NOT NULL, 
       PRIMARY KEY(match_id, innings)

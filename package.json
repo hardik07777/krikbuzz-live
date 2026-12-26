@@ -1,6 +1,6 @@
 {
   "name": "krikbuzz-live",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Real-time AI-powered cricket match centre",
   "workspaces": [
@@ -16,13 +16,15 @@
     "dev:web": "npm run build -w @krikbuzz/shared && npm run dev -w @krikbuzz/web",
     "build": "npm run build -w @krikbuzz/shared && npm run build -w @krikbuzz/server && npm run build -w @krikbuzz/web",
     "test": "npm run build -w @krikbuzz/shared && npm run test -w @krikbuzz/server",
-    "db:generate": "npm run generate -w @krikbuzz/database",
-    "db:migrate": "npm run migrate -w @krikbuzz/database",
-    "db:studio": "npm run studio -w @krikbuzz/database",
     "infra:up": "docker compose up -d --wait",
-    "infra:down": "docker compose down"
+    "infra:down": "docker compose down",
+    "start": "npm run start -w @krikbuzz/server",
+    "test:e2e": "node tests/browser-smoke.mjs",
+    "push:keys": "web-push generate-vapid-keys --json",
+    "test:redis": "node --test tests/redis-smoke.mjs"
   },
   "devDependencies": {
-    "concurrently": "^9.2.0"
+    "concurrently": "^9.2.0",
+    "playwright": "^1.66.1"
   }
 }

@@ -13,16 +13,36 @@ type Tab="live"|"predict"|"chat"|"ask";
 const tabs:{id:Tab;label:string;icon:string;anchor:string}[]=[{id:"live",label:"Live",icon:"◉",anchor:"feed"},{id:"predict",label:"Predict",icon:"◇",anchor:"predictions"},{id:"chat",label:"Chat",icon:"◌",anchor:"chat"},{id:"ask",label:"Ask",icon:"✦",anchor:"ask"}];
 export default function App(){
   const match=useMatch();const [auth,setAuth]=useState<AuthResponse|null>(()=>readLocal("krikbuzz-auth"));
-  const [showAuth,setShowAuth]=useState(false),[tab,setTab]=useState<Tab>("live"),[notification,setNotification]=useState(false),[actionError,setActionError]=useState(""),[simulateBusy,setSimulateBusy]=useState(false);
+  const [showAuth,setShowAuth]=useState(false),[tab,setTab]=useState<Tab>("live"),[notification,setNotification]=useState<"off"|"local"|"push">("off"),[actionError,setActionError]=useState(""),[simulateBusy,setSimulateBusy]=useState(false);
   const online=match.connection==="live";
   useEffect(()=>{if(auth)writeLocal("krikbuzz-auth",auth);else try{localStorage.removeItem("krikbuzz-auth");}catch{};},[auth]);
   useEffect(()=>{if(!auth)return;let cancel=false;api<{user:User}>("/api/auth/me",{},auth.token).then(({user})=>{if(!cancel&&user.role!==auth.user.role)setAuth({...auth,user});}).catch(err=>{if(!cancel&&/token|sign in/i.test(err.message))setAuth(null);});return()=>{cancel=true;};},[auth,match.readyTick]);
-  useEffect(()=>{match.notify.current=notification;},[notification,match.notify]);
+  useEffect(()=>{match.notify.current=notification==="local";},[notification,match.notify]);
+  useEffect(()=>{if("serviceWorker" in navigator)void navigator.serviceWorker.getRegistration().then(reg=>reg?.pushManager.getSubscription()).then(sub=>{if(sub)setNotification("push");}).catch(()=>{});},[]);
   function selectTab(next:Tab,anchor:string){setTab(next);if(window.matchMedia("(min-width: 840px)").matches)document.getElementById(anchor)?.scrollIntoView({behavior:"smooth",block:"start"});}
   async function notify(){
+    setActionError("");
     if(!("Notification" in window)){setActionError("Notifications are unavailable in this browser.");return;}
-    if(notification){setNotification(false);return;}
-    try{const result=await Notification.requestPermission();setNotification(result==="granted");if(result!=="granted")setActionError("Notification permission was not granted.");}catch{setActionError("Notifications unavailable.");}
+    try{
+      const registration="serviceWorker" in navigator?await navigator.serviceWorker.getRegistration():undefined;
+      if(notification!=="off"){
+        if(notification==="push"&&registration){
+          const sub=await registration.pushManager.getSubscription();
+          if(sub){if(auth)await api(MATCH+"/push",{method:"DELETE",body:JSON.stringify({endpoint:sub.endpoint})},auth.token).catch(()=>{});await sub.unsubscribe();}
+        }
+        setNotification("off");return;
+      }
+      const permission=await Notification.requestPermission();
+      if(permission!=="granted"){setActionError("Notification permission was not granted.");return;}
+      const {publicKey}=await api<{publicKey:string|null}>("/api/push/config").catch(()=>({publicKey:null}));
+      if(publicKey&&registration&&"PushManager" in window){
+        if(!auth){setShowAuth(true);setActionError("Sign in, then enable wicket alerts again.");return;}
+        const raw=atob(publicKey.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(publicKey.length/4)*4,"="));
+        const key=Uint8Array.from(raw,c=>c.charCodeAt(0));
+        const sub=await registration.pushManager.getSubscription()??await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+        await post(MATCH+"/push",sub.toJSON(),auth.token);setNotification("push");
+      }else{setNotification("local");}
+    }catch(err){setActionError((err as Error).message||"Notifications unavailable.");}
   }
   async function simulate(){if(!auth)return;setSimulateBusy(true);setActionError("");try{await post(MATCH+"/simulate",{},auth.token);}catch(err){setActionError((err as Error).message);}finally{setSimulateBusy(false);}}
   const label=match.connection==="live"?"Live":match.connection==="offline"?"Offline":match.connection==="replaying"?"Catching up":"Connecting";
@@ -33,7 +53,7 @@ export default function App(){
       <div className="header-actions"><span className={`status-pill ${match.connection}`} role="status"><i/>{label}</span>{auth?<button className="secondary sign-in" onClick={()=>setAuth(null)} title={`Signed in as ${auth.user.name}; sign out`}>Sign out</button>:<button className="primary sign-in" onClick={()=>setShowAuth(true)}>Sign in</button>}</div>
     </div></header>
     <main className="main">
-      <div className="topline"><div className="breadcrumb">Cricket <span>›</span> Live match centre</div><div className="meta-actions">{auth?.user.role==="admin"&&<button className="secondary compact" disabled={simulateBusy||!online} onClick={simulate}>Simulate ball</button>}<button className="secondary compact" onClick={notify} aria-pressed={notification}>{notification?"✓ Wicket alerts":"Wicket alerts"}</button></div></div>
+      <div className="topline"><div className="breadcrumb">Cricket <span>›</span> Live match centre</div><div className="meta-actions">{auth?.user.role==="admin"&&<button className="secondary compact" disabled={simulateBusy||!online} onClick={simulate}>Simulate ball</button>}<button className="secondary compact" onClick={notify} aria-pressed={notification!=="off"} title={notification==="push"?"Web Push enabled":notification==="local"?"Alerts while site is open":"Enable wicket alerts"}>{notification!=="off"?"✓ Wicket alerts":"Wicket alerts"}</button></div></div>
       {actionError&&<div className="banner error" role="alert">{actionError}<button className="icon-btn" onClick={()=>setActionError("")} aria-label="Dismiss error">×</button></div>}
       {match.connection!=="live"&&<div className="banner" role="status"><span>{match.connection==="offline"?"Connection lost. Showing your last score; reconnecting automatically.":match.connection==="replaying"?"Catching up on missed deliveries…":"Connecting to the demo match…"}</span><button className="secondary compact" onClick={match.reconnect}>Retry</button></div>}
       {match.score?<Scoreboard score={match.score} balls={match.balls}/>:<div className="panel loading" role="status"><div className="skeleton"/><div className="skeleton shorter"/><p>{match.connection==="offline"?"No saved score yet. Start the server and retry.":"Loading the live score…"}</p></div>}

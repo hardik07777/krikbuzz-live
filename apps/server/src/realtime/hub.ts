@@ -53,6 +53,7 @@ export function attachHub(server:Server,matches:Matches) {
     for(const peer of peers){
       if(peer.matchId!==matchId||peer.replaying)continue;
       if(event.type==="ball"&&event.seq<=peer.cursor)continue;
+      if(event.type==="ball"&&event.seq!==peer.cursor+1){peer.replaying=true;pump(peer);continue;}
       if(send(peer,json)&&event.type==="ball")peer.cursor=event.seq;
     }
   }

@@ -7,7 +7,7 @@ import type { Matches } from "../matches/matches.js";
 
 // This is a deliberately conservative fallback, not a substitute for model moderation.
 export function locallyAbusive(text:string):boolean {
-  const normalized=text.normalize("NFKC").toLowerCase().replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g,"").replace(/[@4]/g,"a").replace(/[0]/g,"o").replace(/[1!]/g,"i").replace(/[$5]/g,"s");
+  const normalized=text.normalize("NFKC").toLowerCase().replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g,"").replace(/[@4]/g,"a").replace(/[0]/g,"o").replace(/[1]/g,"i").replace(/[$5]/g,"s");
   return /\b(?:fuck(?:ing|er)?|bitch(?:es)?|asshole|idiot|moron|retard(?:ed)?|cunt|bastard|chutiya|madarchod|behenchod|bhosdike|nigg[a-z]*|fagg?[a-z]*|kike)\b/i.test(normalized)
     || /\b(?:kill yourself|go die|i will kill|i'll kill|you deserve to die|go to hell)\b/i.test(normalized);
 }

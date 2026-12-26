@@ -1,4 +1,5 @@
 import express from "express";
+import {fileURLToPath} from "node:url";
 import cors from "cors";
 import helmet from "helmet";
 import { z } from "zod";
@@ -14,23 +15,26 @@ import { createPredictions } from "./predictions/predictions.js";
 import { createChat } from "./chat/chat.js";
 import { createAI } from "./ai/service.js";
 import type { Model } from "./ai/provider.js";
+import {createPush} from "./push/push.js";
 
 export function createApplication(db:DatabaseSync=openStore(":memory:"),secret=getSecret(db,config.JWT_SECRET),model?:Model) {
   const app=express(), auth=createAuth(db,secret), matches=createMatches(db), predictions=createPredictions(db,matches);
   let publisher:(id:string,event:MatchEvent)=>void=()=>{};
   const publish=(id:string,event:MatchEvent)=>publisher(id,event);
-  const ai=createAI(db,matches,publish,model),chat=createChat(db,matches,ai.moderate);
+  const ai=createAI(db,matches,publish,model),chat=createChat(db,matches,ai.moderate),push=createPush(db,matches);
   const deliver=(id:string,d?:Delivery)=>{
     const result=matches.deliver(id,d,predictions.settle);
     publish(id,result.event);
     if(result.completedOver!==null||result.event.score.closed)publish(id,{type:"leaderboard",leaderboard:predictions.leaderboard(id)});
     ai.commentary(result.event);
     ai.summarize(result.event);
+    push.wicket(result.event);
     return result.event;
   };
   app.disable("x-powered-by");
+  if(config.TRUST_PROXY_HOPS>0)app.set("trust proxy",config.TRUST_PROXY_HOPS);
   app.use(helmet());
-  app.use(cors({origin:config.CLIENT_URL}));
+  app.use("/api",cors({origin:config.CLIENT_URL}));
   app.use(express.json({limit:"32kb"}));
   app.get("/api/health",(_req,res)=>{const response:HealthResponse={status:"ok"};res.json(response);});
   app.use("/api/auth",auth.router);
@@ -68,8 +72,12 @@ export function createApplication(db:DatabaseSync=openStore(":memory:"),secret=g
     res.json(await ai.ask(req.params.id,question));
   });
   app.post("/api/matches/:id/simulate",auth.admin,(req,res)=>res.json({ball:deliver(String(req.params.id))}));
+  app.get("/api/push/config",(_req,res)=>res.json({publicKey:push.publicKey}));
+  app.post("/api/matches/:id/push",auth.authenticate,(req,res)=>{push.subscribe(String(req.params.id),res.locals.user.id,req.body);res.status(201).json({subscribed:true});});
+  app.delete("/api/matches/:id/push",auth.authenticate,(req,res)=>{const {endpoint}=z.object({endpoint:z.string().url().max(2048)}).parse(req.body);push.unsubscribe(String(req.params.id),res.locals.user.id,endpoint);res.json({subscribed:false});});
+  app.use(express.static(fileURLToPath(new URL("../../web/dist/",import.meta.url)),{index:"index.html",setHeaders(res,file){if(file.endsWith("sw.js")||file.endsWith("index.html"))res.setHeader("Cache-Control","no-cache");}}));
   app.use((_req,res)=>res.status(404).json({error:"Not found"}));
   app.use(errorHandler);
-  return {app,auth,matches,predictions,chat,ai,deliver,publish,setPublisher(fn:typeof publisher){publisher=fn;}};
+  return {app,auth,matches,predictions,chat,ai,push,deliver,publish,setPublisher(fn:typeof publisher){publisher=fn;}};
 }
 export function createApp(db?:DatabaseSync,secret?:string){return createApplication(db,secret).app;}

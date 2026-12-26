@@ -1,0 +1,4 @@
+Object.assign(process.env,{
+  NODE_ENV:"test",GEMINI_API_KEY:"",AI_REQUIRED:"false",JWT_SECRET:"",
+  REDIS_URL:"",VAPID_PUBLIC_KEY:"",VAPID_PRIVATE_KEY:"",ADMIN_EMAIL:"",ADMIN_PASSWORD:""
+});
