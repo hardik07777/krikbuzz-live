@@ -146,6 +146,19 @@ Q&A and full offline reload. Browser installation is required; set
 CHROMIUM_PATH to an available executable to override Playwright's browser.
 The Redis test requires a real server. CI runs unit/build/browser tests.
 
+## Evaluation access
+
+For evaluation, use **Sign in → Create account** to create your own test fan.
+Admin testing uses credentials supplied privately by the deployment owner.
+See the [architecture overview](ARCHITECTURE.md) and [demo guide](docs/evaluation.md).
+
+### AI usage
+
+Gemini provides optional commentary, innings summaries, grounded match answers,
+and fan chat moderation. Codex assisted with frontend design, implementation,
+debugging, and browser verification. The stadium backdrop was generated with
+ImageGen. See [test results](docs/test-results.md) for verification and limits.
+
 ## Deployment
 
 Use a Node 24 server/container (e.g. a hosting service with persistent disk,

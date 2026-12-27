@@ -1,3 +1,4 @@
+import {Icon} from "./Icon";
 import {useState} from "react";
 import {MATCH,post} from "../api";
 type Recognition={lang:string;interimResults:boolean;start():void;onresult:((e:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void)|null;onerror:((e:unknown)=>void)|null;onend:(()=>void)|null};
@@ -10,7 +11,7 @@ export function Ask({online,ai}:{online:boolean;ai:boolean}){
   return <section className="panel ask-panel" id="ask"><div className="panel-head"><div><h2><span className="spark">✦</span> Ask the match</h2><p className="muted">Answers from the stored scorecard.</p></div><span className="soft-tag">{ai?"AI-grounded":"Data mode"}</span></div>
     <div className="suggestions">{["Who is the top scorer?","Current run rate?","What was the last ball?"].map(q=><button onClick={()=>{setQuestion(q);void ask(q);}} disabled={!online||busy} key={q}>{q}</button>)}</div>
     {(asked||busy)&&<div className="answer" aria-live="polite"><strong>{asked}</strong><p>{busy?"Checking match data…":answer||"Unable to answer right now."}</p></div>}
-    <form className="chat-form" onSubmit={e=>{e.preventDefault();void ask(question);}}><label className="sr-only" htmlFor="ask-input">Ask a question</label><input id="ask-input" placeholder="Ask a match question" maxLength={300} value={question} onChange={e=>setQuestion(e.target.value)} disabled={!online||busy}/>{RecognitionClass&&<button type="button" className="icon-btn mic" aria-label="Speak your question" onClick={listen} disabled={listening||!online}>{listening?"…":"♩"}</button>}<button className="primary" disabled={!online||busy||!question.trim()}>Ask</button></form>
+    <form className="chat-form" onSubmit={e=>{e.preventDefault();void ask(question);}}><label className="sr-only" htmlFor="ask-input">Ask a question</label><input id="ask-input" placeholder="Ask a match question" maxLength={300} value={question} onChange={e=>setQuestion(e.target.value)} disabled={!online||busy}/>{RecognitionClass&&<button type="button" className="icon-btn mic" aria-label="Speak your question" onClick={listen} disabled={listening||!online}>{listening?"…":<Icon name="mic"/>}</button>}<button className="primary" disabled={!online||busy||!question.trim()}>Ask</button></form>
     {error&&<p className="error" role="alert">{error}</p>}
   </section>;
 }
